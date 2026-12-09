@@ -8,6 +8,7 @@
     "android": {
       "package": "com.medsafeai.app",
       "versionCode": 6,
+      "usesCleartextTraffic": true,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"

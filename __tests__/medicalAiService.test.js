@@ -9,6 +9,7 @@ jest.mock('../src/lib/supabase', () => ({
 
 const originalWebhookUrl = process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL;
 const originalPublicKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const originalNodeEnv = process.env.NODE_ENV;
 const originalFetch = global.fetch;
 const webhookUrl = 'https://n8n.example/webhook/test-id';
 
@@ -38,6 +39,11 @@ describe('sendMedicalQuestion', () => {
       delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
     } else {
       process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = originalPublicKey;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
     }
     global.fetch = originalFetch;
   });
@@ -106,7 +112,57 @@ describe('sendMedicalQuestion', () => {
       'https://n8n.example/webhook-test/test-id';
 
     await expect(sendMedicalQuestion('คำถาม')).resolves.toEqual({
-      error: { message: 'ยังไม่ได้ตั้งค่า n8n Production Webhook URL ที่ถูกต้อง' },
+      error: { message: 'ยังไม่ได้ตั้งค่า n8n Webhook URL ที่ถูกต้อง' },
+    });
+    expect(supabase.auth.getSession).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows the local production webhook during development', async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL =
+      'http://localhost:5678/webhook/medsafe-ai-chat';
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'session-token', user: { id: 'user-id' } } },
+      error: null,
+    });
+    global.fetch.mockResolvedValue(response({ answer: 'คำตอบจาก n8n' }));
+
+    await expect(sendMedicalQuestion('คำถาม')).resolves.toEqual({
+      data: { answer: 'คำตอบจาก n8n', citations: [] },
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:5678/webhook/medsafe-ai-chat',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('allows the Android emulator local webhook host', async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL =
+      'http://10.0.2.2:5678/webhook/medsafe-ai-chat';
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'session-token', user: { id: 'user-id' } } },
+      error: null,
+    });
+    global.fetch.mockResolvedValue(response({ answer: 'คำตอบจาก n8n' }));
+
+    await expect(sendMedicalQuestion('คำถาม')).resolves.toEqual({
+      data: { answer: 'คำตอบจาก n8n', citations: [] },
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://10.0.2.2:5678/webhook/medsafe-ai-chat',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('rejects local HTTP webhooks outside development', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL =
+      'http://localhost:5678/webhook/medsafe-ai-chat';
+
+    await expect(sendMedicalQuestion('คำถาม')).resolves.toEqual({
+      error: { message: 'ยังไม่ได้ตั้งค่า n8n Webhook URL ที่ถูกต้อง' },
     });
     expect(supabase.auth.getSession).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();

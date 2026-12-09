@@ -1,8 +1,24 @@
 import { supabase } from '../lib/supabase';
 import { normalizeCitations } from './medicalKnowledge';
+import { Platform } from 'react-native';
 
 function getWebhookUrl() {
-  return process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL;
+  const value = process.env.EXPO_PUBLIC_N8N_WEBHOOK_URL;
+  if (!value) return value;
+
+  try {
+    const url = new URL(value);
+    if (
+      process.env.NODE_ENV === 'development' &&
+      Platform.OS === 'android' &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+    ) {
+      url.hostname = '10.0.2.2';
+    }
+    return url.toString();
+  } catch {
+    return value;
+  }
 }
 
 function getSupabasePublicKey() {
@@ -12,18 +28,26 @@ function getSupabasePublicKey() {
   );
 }
 
-function isProductionWebhookUrl(value) {
+function isAllowedWebhookUrl(value) {
   if (!value) return false;
 
   try {
     const url = new URL(value);
-    return (
+    const isWebhookPath =
+      url.pathname.includes('/webhook/') &&
+      !url.pathname.includes('/webhook-test/');
+    const isProductionUrl =
       url.protocol === 'https:' &&
       !url.username &&
-      !url.password &&
-      url.pathname.includes('/webhook/') &&
-      !url.pathname.includes('/webhook-test/')
-    );
+      !url.password;
+    const isDevelopmentLocalUrl =
+      process.env.NODE_ENV === 'development' &&
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '10.0.2.2', '10.0.3.2'].includes(url.hostname) &&
+      !url.username &&
+      !url.password;
+
+    return isWebhookPath && (isProductionUrl || isDevelopmentLocalUrl);
   } catch {
     return false;
   }
@@ -124,9 +148,9 @@ export async function sendMedicalQuestion(question, history = []) {
   if (trimmedQuestion.length > 2000) {
     return { error: { message: 'คำถามยาวเกิน 2,000 ตัวอักษร' } };
   }
-  if (!isProductionWebhookUrl(webhookUrl)) {
+  if (!isAllowedWebhookUrl(webhookUrl)) {
     return {
-      error: { message: 'ยังไม่ได้ตั้งค่า n8n Production Webhook URL ที่ถูกต้อง' },
+      error: { message: 'ยังไม่ได้ตั้งค่า n8n Webhook URL ที่ถูกต้อง' },
     };
   }
 
